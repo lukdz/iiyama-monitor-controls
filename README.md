@@ -10,7 +10,8 @@ Run `./monitor-pip pip` to show it in a corner, `./monitor-pip pbp` to see both
 computers side by side, or `./monitor-pip off` to return to full screen.
 
 **Choose the second input once with the joystick.** The monitor remembers it.
-[Selecting it from the Mac is still an open question.](#secondary-input-and-swap)
+We found [no working command for Sub Source or Swap](#secondary-input-and-swap)
+in either mode.
 
 First published on 30 December 2026. There are no numbered releases yet.
 Build from [main][repo] and use the Git commit ID to identify your version.
@@ -62,7 +63,8 @@ mode off, size middle, position top-right
 ```
 
 If the settings look identical, move the PiP window on one monitor with the
-joystick and run `list` again. Numbers can change after a display reconnects.
+joystick to identify it in `./monitor-pip list`. **Check the numbers again
+after switching to or from PbP.** They can change when a display reconnects.
 
 ### Show a second computer
 
@@ -141,27 +143,67 @@ tilt the joystick up and choose the input. The monitor also advertised
 
 ## Secondary input and Swap
 
-**Can the Mac choose the second input or swap the two pictures?** We found
-no working DDC/CI command for either action. Use **PIP/PBP → Sub Source**
-for HDMI, DisplayPort or USB C, and **PIP/PBP → Swap** to exchange the pictures.
+**Use the joystick for both actions.** Choose **PIP/PBP → Sub Source** to
+select HDMI, DisplayPort or USB C. Choose **PIP/PBP → Swap** to exchange the
+pictures. None of the DDC/CI commands we tested performed either action in
+PiP or PbP on the HB2701UHSNP-B1.
 
-Changing Sub Source or Swap with the joystick produced no consistent change
-in the readable VCP values. We then tested two possible encodings **in PiP**
-with USB-C as the main input, an empty HDMI input selected as Sub Source
-and a live computer on DisplayPort.
+### What appeared on screen
 
-1. **Separate code.** We wrote `0x0F`, `0x11`, then `0x0F` to `0x7E`.
-   The PiP window stayed black throughout.
-2. **Both inputs in one value.** We wrote `0x0F31` to `0x60`, packing
-   DisplayPort and USB-C together. The whole screen briefly went black.
-   USB-C returned with the same black PiP window.
-3. **Signal check.** We switched the main input to DisplayPort and back.
-   The second computer appeared as the main picture, confirming a live signal.
-   PiP stayed enabled and the secondary input did not switch.
+The Mac was on USB-C, a second computer was awake on DisplayPort, and HDMI
+had no signal. We used separate test programs for these experimental
+writes. The published `monitor-pip` tool does not send them.
 
-We did not send the proposed Swap code `0x7F` or repeat the candidate writes
-in PbP. Another encoding may work. If you can reproduce a working method,
-please [share your findings](#participation).
+| Test | PiP | PbP |
+| --- | --- | --- |
+| Select DisplayPort or HDMI via `0x7E` | Window stayed black | Right half stayed on the same input |
+| Pack both inputs into `0x60 = 0x0F31` | Brief blackout, no switch | Brief blackout, no switch |
+| Swap via `0x7F = 0x01` | Second computer stayed in the corner | Mac stayed on the left |
+
+- **Sub Source (`0x7E`).** In PiP we started on HDMI and sent DisplayPort
+  (`0x0F`), HDMI (`0x11`), then DisplayPort again. Switching the *main* input
+  to DisplayPort and back confirmed the second computer had a live signal.
+  In PbP we requested HDMI while the second computer was visible, then
+  requested DisplayPort after selecting HDMI with the joystick. Neither
+  request changed the right half.
+- **Combined inputs (`0x60`).** With HDMI selected as Sub Source, we packed
+  DisplayPort (`0x0F`) into the high byte and USB-C (`0x31`) into the low
+  byte. In both modes the whole screen went black briefly, then the Mac
+  returned with the secondary picture still black.
+- **Swap (`0x7F`).** We selected DisplayPort with the joystick and confirmed
+  both pictures were visible before sending `0x01` once in each mode.
+  Neither picture moved.
+
+### Can the Mac read the secondary input?
+
+In PiP, changing Sub Source or using Swap with the joystick produced no
+consistent change in the readable settings.
+
+In PbP we changed **Sub Source** with the joystick and scanned VCP codes
+`0x01` through `0xFF` after each change. The same 83 codes returned valid
+replies in all three scans.
+
+| Sub Source | Right half | Comparison with USB-C |
+| --- | --- | --- |
+| USB-C | Mac on both halves | Baseline |
+| HDMI | Black | All 83 replies matched |
+| DisplayPort | Second computer | Only brightness (`0x10`) changed, from 64 to 65 |
+
+**Reads of `0x7E` and `0x7F` echoed the preceding value.** With the same
+pictures on screen, we read a known setting, then `0x7E`, then `0x7F`.
+The values below are decimal.
+
+| First setting read | Its value | Next read of `0x7E` | Next read of `0x7F` |
+| --- | ---: | ---: | ---: |
+| Mode (`0xE2`) | 2 | 2 | 2 |
+| Main input (`0x60`) | 15 | 15 | 15 |
+| Layout (`0x80`) | 1 | 1 | 1 |
+| Mode (`0xE2`) again | 2 | 2 | 2 |
+
+A reply of `15` from `0x7E` could therefore look like an input selection
+even when it simply repeated the main input reading. We found no reliable
+way to identify the secondary input from these replies. If you find a
+working method, please [share your findings](#participation).
 
 ## Other observations
 
@@ -180,10 +222,16 @@ Avoid writing undocumented values based on another monitor's code list.
 - **2026-12-29** — Tested the mode, size and position controls on one
   HB2701UHSNP-B1 and PiP on/off on a second unit. Confirmed all three main
   input pictures and repeated USB-C ↔ DisplayPort switching with m1ddc 1.3.4.
-- **2026-12-30** — Built the public version from a fresh clone and checked
-  display selection and status on both monitors. Tested writes and readback
-  with simulated replies. Physical PbP reconnection with this version remains
-  unverified.
+  Tested both candidate secondary input commands in PiP.
+- **2026-12-30** — Repeated the secondary input tests in PbP, compared
+  all three Sub Source settings and tested Swap in both modes on one unit.
+  See [Secondary input and Swap](#secondary-input-and-swap).
+
+  Built the public version from a fresh clone and checked
+  display selection and status on both monitors. Confirmed that `list`
+  detected the display in PbP. Tested the public tool's writes and readback
+  with simulated replies. Its automatic check after a physical PbP
+  reconnection remains unverified.
 
 The tool uses private macOS IOKit functions. Compatibility with other models
 and macOS versions is unverified.
