@@ -205,6 +205,60 @@ even when it simply repeated the main input reading. We found no reliable
 way to identify the secondary input from these replies. If you find a
 working method, please [share your findings](#participation).
 
+## Uniformity and brightness
+
+**A one-step brightness change from 100 to 99 switched Uniformity off** on
+the HB2701UHSNP-B1. To check the actual state, open **Picture Adjust →
+Uniformity** with the joystick. The selected option has **white text on a
+blue background**. If OFF has the blue background, Uniformity is off.
+
+Automatic brightness sync can undo a manual Uniformity setting. If you
+prefer synchronized brightness, keep sync enabled and expect Uniformity to
+switch off when brightness drops. If the menu closes while you reach for
+the joystick, try pausing brightness adjustments while you use the menu.
+
+### What the monitor reported
+
+On 2026-12-30 we compared the menu with 83 readable VCP codes. Enabling
+Uniformity with the joystick on each of two monitors set brightness to 100
+and changed `0xE1` from 0 to 1. We then tested one monitor with a separate
+DDC/CI utility. The values in the two numeric columns are decimal.
+
+| Action | Brightness (`0x10`) | `0xE1` | Uniformity in menu |
+| --- | ---: | ---: | --- |
+| Enable with joystick | 100 | 1 | ON |
+| Write 0 to `0xE1` | 69 | 0 | OFF |
+| Write 1 to `0xE1` | 69 | 1 | OFF |
+| Set brightness to 100 with `0xE1` at 1 | 100 | 1 | OFF |
+| Enable again with joystick | 100 | 1 | ON |
+| Lower brightness from 100 to 69 | 69 | 1 | OFF |
+| Enable again, then lower brightness to 99 | 99 | 1 | OFF |
+
+Writing 1 to `0xE1` also restored three readings we saw when first enabling
+Uniformity with the joystick. Code `0x0C` went from 28 to 35, `0x14` from
+5 to 11 and `0x5F` from 2 to 3. The menu still showed OFF.
+
+**All 83 readings were identical** immediately before and after we used the
+joystick to switch Uniformity from OFF to ON at brightness 100. We cannot
+reliably read Uniformity from these codes. The exact purpose of `0xE1`
+remains unknown.
+
+Brightness 100 is a control setting. We did not measure whether Uniformity
+reduces peak luminance.
+
+### Isolating brightness sync
+
+During the first 100-to-99 test, [MonitorControl][monitorcontrol] 4.4.0
+had brightness sync enabled and both displays changed brightness. We
+repeated the test with the app closed. The test display held at 99 and
+the other stayed at 72. Only `0x10` changed on the test display. The menu
+showed OFF. Reopening the app brought both displays to 76.
+
+The menu also stayed open when we reached for the joystick with the app
+closed. Shading the laptop's ambient light sensor during that reach may
+have triggered a brightness update with sync enabled. We did not confirm
+the cause of the menu closing.
+
 ## Other observations
 
 | Setting | Observation |
@@ -213,7 +267,7 @@ working method, please [share your findings](#participation).
 | ECO and i-Style Color | Picture settings changed. We found no code for the active preset. |
 | Keyboard, video and mouse (KVM) switch | Changing the HDMI assignment left readings unchanged. |
 | `0xF0` | Appeared to track Overdrive. We only read it. |
-| `0xE1` | Reported a range of 0–6. Its purpose is unknown. |
+| `0xE1` | Reports a range of 0–6. Can read 1 with [Uniformity](#uniformity-and-brightness) either on or off. |
 
 Avoid writing undocumented values based on another monitor's code list.
 
@@ -256,5 +310,6 @@ Contact the maintainer through [GitHub Issues][issues].
 [model]: https://iiyama.com/gl_en/products/prographic-hb2701uhsnp-b1/
 [tools]: https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/
 [m1ddc]: https://github.com/waydabber/m1ddc#installation
+[monitorcontrol]: https://github.com/MonitorControl/MonitorControl
 [issues]: https://github.com/lukdz/iiyama-monitor-controls/issues
 [pulls]: https://github.com/lukdz/iiyama-monitor-controls/pulls
