@@ -1,59 +1,105 @@
 # iiyama monitor controls
 
-Control **Picture-in-Picture (PiP)** and **Picture-by-Picture (PbP)** on the
-**iiyama ProGraphic HB2701UHSNP-B1** (PL2701U) from an Apple Silicon Mac.
-[monitor-pip.c](monitor-pip.c) is a small DDC/CI command-line tool that switches
-layouts and moves or resizes the PiP window.
+[monitor-pip][repo] is an [MIT-licensed](LICENSE) command-line tool written in
+[C](monitor-pip.c) for controlling Picture-in-Picture (PiP) and Picture-by-Picture
+(PbP) on the [iiyama ProGraphic HB2701UHSNP-B1][model] (PL2701U) from a Mac
+with Apple silicon.
 
-**Choose the secondary input once with the monitor joystick** under
-**PIP/PBP → Sub Source**. The monitor remembers it when PiP is off.
-We [found no working DDC/CI command for Sub Source or Swap](#secondary-input-and-swap).
+The goal is to keep an eye on a second computer without leaving the Mac desktop.
+Run `./monitor-pip pip` to show it in a corner, `./monitor-pip pbp` to see both
+computers side by side, or `./monitor-pip off` to return to full screen.
 
-## Quick start
+**Choose the second input once with the joystick.** The monitor remembers it.
+[Selecting it from the Mac is still an open question.](#secondary-input-and-swap)
 
-Enable **OSD → DDC/CI** on the monitor. Use a connection that passes DDC/CI
-and install the Xcode Command Line Tools if you need Clang. Build from the
-repository root.
+First published on 30 December 2026. There are no numbered releases yet.
+Build from [main][repo] and use the Git commit ID to identify your version.
+
+## Getting started
+
+You need a connection that carries monitor commands over the video cable.
+On the monitor, open the on-screen display (OSD) and enable **OSD → DDC/CI**
+(Display Data Channel/Command Interface). The tool runs locally and sends
+no data over the network.
+
+### Build and check the connection
+
+If you don't already have Git and Clang, run this in Terminal and finish
+[Apple's Command Line Tools installer][tools] before continuing.
 
 ```sh
+xcode-select --install
+```
+
+Clone the repository, build the tool and list matching monitors. The `list`
+command reads their settings without changing the picture.
+
+```sh
+git clone https://github.com/lukdz/iiyama-monitor-controls.git
+cd iiyama-monitor-controls
 clang -O2 -framework IOKit -framework CoreFoundation monitor-pip.c -o monitor-pip
 ./monitor-pip list
 ```
 
-With a Mac on USB-C and a second computer on DisplayPort, set **Sub Source**
-to **DisplayPort**. If the menu is greyed out, enable PiP first. Run one
-command at a time.
+With two monitors connected, the output might look like this.
 
-```sh
-./monitor-pip status                # Read the current mode and saved PiP layout
-./monitor-pip pip                   # Show the second computer in a window
-./monitor-pip size large
-./monitor-pip position bottom-left
-./monitor-pip pbp                   # Mac on the left, second computer on the right
-./monitor-pip off                   # Return to the main input full screen
+```text
+1  PL2701U  mode off, size middle, position top-right
+2  PL2701U  mode off, size middle, position top-right
 ```
 
-Size and position affect PiP only. If the window is black, check that the
-second computer is awake and that **Sub Source** matches its cable.
+Here, `off` means the main input fills the screen. The size and position are
+saved for the next time you turn on PiP.
 
 ### Multiple monitors
 
-With more than one matching display, select a number from `./monitor-pip list`.
-For example, use `./monitor-pip --display 2 status`. If both displays show
-the same settings, change the PiP position on one with the joystick and run
-`list` again to identify it. Numbers can change after reconnection.
+With one matching monitor, use `./monitor-pip status`. With two or more,
+put `--display N` before each command, using a number from `list`.
 
-PbP made macOS detect a 1920 × 2160 display with a different EDID. The screen
-may briefly go black. After a write the tool checks the setting again on the
-same I/O Registry path. If it reports an unconfirmed change, check the picture
-and run `list` again before retrying. You can always return to full screen
-from **PIP/PBP → Off** on the monitor.
+```console
+$ ./monitor-pip --display 1 status
+mode off, size middle, position top-right
+```
+
+If the settings look identical, move the PiP window on one monitor with the
+joystick and run `list` again. Numbers can change after a display reconnects.
+
+### Show a second computer
+
+Suppose the Mac is on USB-C and the other computer is on DisplayPort. Turn on
+PiP with `./monitor-pip pip`, then use the joystick to select
+**PIP/PBP → Sub Source → DisplayPort**. If the window stays black, check that
+the other computer is awake and the selected input matches its cable.
+
+| What you want to see | Command for one monitor |
+| --- | --- |
+| Second computer in a window | `./monitor-pip pip` |
+| A larger PiP window | `./monitor-pip size large` |
+| PiP window in the bottom-left corner | `./monitor-pip position bottom-left` |
+| Mac on the left, second computer on the right | `./monitor-pip pbp` |
+| Mac full screen again | `./monitor-pip off` |
+
+Use `./monitor-pip --help` for all sizes and positions. To see the second
+computer full screen, turn off PiP or PbP and [switch the main input](#main-input).
+
+See the [DDC/CI codes](#ddcci-codes) for the values behind each command,
+[the test results](#test-coverage) for hardware coverage, or
+[Participation](#participation) to report a problem.
+
+### If the screen goes black during a layout change
+
+Entering or leaving PbP can briefly disconnect the display. In our tests
+macOS detected a 1920 × 2160 display in PbP. After a write, `monitor-pip`
+checks the setting again on the same I/O Registry path. If it reports an
+unconfirmed change, check the picture and run `./monitor-pip list` before
+retrying. You can return to full screen with **PIP/PBP → Off** on the monitor.
 
 ## DDC/CI codes
 
-These are observed VCP (Virtual Control Panel) values for the PL2701U.
-The CLI only writes the two codes below. It checks the EDID vendor
-(`0x26CD`) and product (`0x66BE`) before communicating with a display.
+A Virtual Control Panel (VCP) code identifies a monitor setting. Before
+writing, `monitor-pip` checks the vendor (`0x26CD`) and product (`0x66BE`)
+in the monitor's Extended Display Identification Data (EDID). It only writes
+the two codes below.
 
 | VCP code | Control | Values |
 | --- | --- | --- |
@@ -62,15 +108,17 @@ The CLI only writes the two codes below. It checks the EDID vendor
 | `0x80` high byte | PiP position | `0` top-right, `1` bottom-right, `2` top-left, `3` bottom-left |
 
 The monitor omitted `0x80` from its capabilities list. We found it by comparing
-readings while changing one menu setting at a time. For example, a large window
-in the bottom-left corner reads as `0x0302`. The CLI reads the current value
-first so changing the size preserves the position and vice versa.
+readings while changing one menu setting at a time. A large window in the
+bottom-left corner reads as `0x0302`. The tool reads the current value first
+so changing the size preserves the position and vice versa.
 
 ### Main input
 
-Use [m1ddc](https://github.com/waydabber/m1ddc) separately for the main input
-(`0x60`). **The write and read values differ.** Reading `15` means USB-C,
-but writing `15` selects DisplayPort. The numbers below are decimal.
+For main input selection (`0x60`), [install m1ddc][m1ddc] separately.
+You only need it for the commands in this section.
+
+**Reading `15` means USB-C, but writing `15` selects DisplayPort.**
+Use the decimal values in the Write column to switch inputs.
 
 | Input | Write | Read back |
 | --- | ---: | ---: |
@@ -78,11 +126,10 @@ but writing `15` selects DisplayPort. The numbers below are decimal.
 | DisplayPort | 15 | 1 |
 | HDMI | 17 | 17 |
 
-Use m1ddc's own display list to choose the number in these examples. Each tool
-numbers displays independently.
+Run `m1ddc display list` first. The two tools number displays independently.
+For example, to check display 1 and switch it to USB-C, run these commands.
 
 ```sh
-m1ddc display list
 m1ddc display 1 get input
 m1ddc display 1 set input 49
 ```
@@ -94,34 +141,35 @@ tilt the joystick up and choose the input. The monitor also advertised
 
 ## Secondary input and Swap
 
-We found no reliable way to select the secondary input over DDC/CI in PiP
-or PbP. Use **PIP/PBP → Sub Source** for HDMI, DisplayPort or USB C, and
-**PIP/PBP → Swap** to exchange the pictures.
+**Can the Mac choose the second input or swap the two pictures?** We found
+no working DDC/CI command for either action. Use **PIP/PBP → Sub Source**
+for HDMI, DisplayPort or USB C, and **PIP/PBP → Swap** to exchange the pictures.
 
 Changing Sub Source or Swap with the joystick produced no consistent change
 in the readable VCP values. We then tested two possible encodings **in PiP**
 with USB-C as the main input, an empty HDMI input selected as Sub Source
 and a live computer on DisplayPort.
 
-| Test | What happened |
-| --- | --- |
-| Wrote `0x0F`, `0x11`, then `0x0F` to `0x7E` | The PiP window stayed black throughout. |
-| Wrote `0x0F31` to `0x60`, packing DisplayPort and USB-C together | The whole screen briefly went black. USB-C returned with the same black PiP window. |
-| Switched the main input to DisplayPort and back | The second computer appeared as the main picture, confirming a live signal. PiP stayed enabled and the secondary input did not switch. |
+1. **Separate code.** We wrote `0x0F`, `0x11`, then `0x0F` to `0x7E`.
+   The PiP window stayed black throughout.
+2. **Both inputs in one value.** We wrote `0x0F31` to `0x60`, packing
+   DisplayPort and USB-C together. The whole screen briefly went black.
+   USB-C returned with the same black PiP window.
+3. **Signal check.** We switched the main input to DisplayPort and back.
+   The second computer appeared as the main picture, confirming a live signal.
+   PiP stayed enabled and the secondary input did not switch.
 
 We did not send the proposed Swap code `0x7F` or repeat the candidate writes
-in PbP. These observations leave open the possibility of another encoding.
-The CLI does not expose experimental writes. If you have a reproducible
-result, please open an issue with the model, mode, input combination and
-observed behavior. Omit identifying details and raw EDID dumps.
+in PbP. Another encoding may work. If you can reproduce a working method,
+please [share your findings](#participation).
 
 ## Other observations
 
 | Setting | Observation |
 | --- | --- |
 | Brightness (`0x10`) | Range 0–100. ECO Mode 3 set brightness to 10. |
-| ECO and i-Style Color | We could read changes to picture settings, but found no selector for the active preset. |
-| KVM | Changing the HDMI assignment in the menu produced no corresponding change in the readings. |
+| ECO and i-Style Color | Picture settings changed. We found no code for the active preset. |
+| Keyboard, video and mouse (KVM) switch | Changing the HDMI assignment left readings unchanged. |
 | `0xF0` | Appeared to track Overdrive. We only read it. |
 | `0xE1` | Reported a range of 0–6. Its purpose is unknown. |
 
@@ -132,11 +180,33 @@ Avoid writing undocumented values based on another monitor's code list.
 - **2026-12-29** — Tested the mode, size and position controls on one
   HB2701UHSNP-B1 and PiP on/off on a second unit. Confirmed all three main
   input pictures and repeated USB-C ↔ DisplayPort switching with m1ddc 1.3.4.
-- **2026-12-30** — Built this version and checked display selection and
-  status on both monitors. Tested writes and readback with simulated replies.
-  Physical PbP reconnection with this version remains unverified.
+- **2026-12-30** — Built the public version from a fresh clone and checked
+  display selection and status on both monitors. Tested writes and readback
+  with simulated replies. Physical PbP reconnection with this version remains
+  unverified.
 
 The tool uses private macOS IOKit functions. Compatibility with other models
 and macOS versions is unverified.
 
-[MIT license](LICENSE)
+## Participation
+
+Use [GitHub Issues][issues] for bug reports, questions and new findings.
+Include the monitor model, macOS version, cables or dock, main and secondary
+inputs, and what you saw. For a bug, include the command and the output of
+`git rev-parse --short HEAD`. Leave out device identifiers and raw EDID dumps.
+
+For code or documentation changes, [open a pull request][pulls] against
+`main`. Describe what changed and how you checked it. For new monitor codes,
+distinguish what the monitor reported from what appeared on screen.
+
+## Authors
+
+[@lukdz](https://github.com/lukdz) maintains this independent project.
+Contact the maintainer through [GitHub Issues][issues].
+
+[repo]: https://github.com/lukdz/iiyama-monitor-controls
+[model]: https://iiyama.com/gl_en/products/prographic-hb2701uhsnp-b1/
+[tools]: https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/
+[m1ddc]: https://github.com/waydabber/m1ddc#installation
+[issues]: https://github.com/lukdz/iiyama-monitor-controls/issues
+[pulls]: https://github.com/lukdz/iiyama-monitor-controls/pulls
