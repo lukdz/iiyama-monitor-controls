@@ -146,7 +146,9 @@ tilt the joystick up and choose the input. The monitor also advertised
 **Use the joystick for both actions.** Choose **PIP/PBP → Sub Source** to
 select HDMI, DisplayPort or USB C. Choose **PIP/PBP → Swap** to exchange the
 pictures. None of the DDC/CI commands we tested performed either action in
-PiP or PbP on the HB2701UHSNP-B1.
+PiP or PbP on the HB2701UHSNP-B1. Even with **Sub Source** highlighted,
+[sending an input command over USB](#usb-control-in-pbp) changed the main
+picture.
 
 ### What appeared on screen
 
@@ -204,6 +206,50 @@ A reply of `15` from `0x7E` could therefore look like an input selection
 even when it simply repeated the main input reading. We found no reliable
 way to identify the secondary input from these replies. If you find a
 working method, please [share your findings](#participation).
+
+### USB control in PbP
+
+On 2026-12-30 we tested one HB2701UHSNP-B1 with a separate macOS utility.
+The monitor's VIA Labs USB Billboard Device (`2109:8884`) carried DDC/CI
+commands. The published `monitor-pip` uses the video connection.
+
+**Can USB identify Sub Source?** We scanned `0x01` through `0xFF` over USB
+with DisplayPort, HDMI, USB-C and then DisplayPort again as Sub Source.
+Each scan returned 83 valid readings and 171 unsupported responses.
+`0xFE` returned no valid reply. Only brightness varied, from 77 to 73.
+All 83 readings matched across the last three scans, even though the
+right half showed black, the Mac and the second computer in turn.
+
+**Does the highlighted menu item direct the command?** We read `0x60`,
+`0xE2`, `0x80`, `0x52`, `0xA5` and `0x60` again. The replies were identical
+with the menu closed, the PIP/PBP row highlighted, the Sub Source row
+highlighted and the DisplayPort value highlighted for editing.
+
+We then requested the empty HDMI port (`0x60 = 0x11`) once with the
+**Sub Source** row highlighted and once with **DisplayPort (DP)** highlighted.
+Each test started with the Mac on the left and the PC on the right.
+**Both halves ended up showing the PC.** PbP stayed on and the main input
+changed from USB-C to DisplayPort (readback `0x000F` to `0x0001`). We
+couldn't tell whether the monitor briefly selected HDMI first.
+
+**Recovery.** The USB device disappeared from the Mac during both tests.
+DDC/CI over the video cable still worked. Selecting USB-C as the
+[main input](#main-input) (`0x60 = 0x31`, decimal 49) brought the Mac
+picture and USB device back. Identify the device again after reconnection.
+
+**USB protocol.** We followed [evnia-control's implementation][usb].
+Both monitors exposed the same USB device ID, so we matched the device
+to the intended monitor by its hub branch. We used these control transfers
+with `wValue = 0` for both.
+
+| Transfer | `bmRequestType` | `bRequest` | `wIndex` | Data |
+| --- | --- | --- | --- | --- |
+| Send | `0x40` | `0xB2` | `0` | DDC/CI packet including address and checksum |
+| Receive | `0xC0` | `0xA3` | `0x6F` | 32 bytes |
+
+Brightness, main input, mode and layout matched the video connection.
+The capabilities string was empty over USB and populated over the video
+connection.
 
 ## Uniformity and brightness
 
@@ -279,13 +325,14 @@ Avoid writing undocumented values based on another monitor's code list.
   Tested both candidate secondary input commands in PiP.
 - **2026-12-30** — Repeated the secondary input tests in PbP, compared
   all three Sub Source settings and tested Swap in both modes on one unit.
-  See [Secondary input and Swap](#secondary-input-and-swap).
+  Also tested [USB control in PbP](#usb-control-in-pbp).
 
-  Built the public version from a fresh clone and checked
-  display selection and status on both monitors. Confirmed that `list`
-  detected the display in PbP. Tested the public tool's writes and readback
-  with simulated replies. Its automatic check after a physical PbP
-  reconnection remains unverified.
+  Tested writes and readback with simulated replies. Built the public
+  version from a fresh clone and checked display selection and status
+  on both monitors. The public tool's `off` command confirmed
+  the change after the display reconnected. macOS reported 3840 × 2160
+  at 60 Hz. Automatic readback when entering PbP with the public tool
+  remains unverified.
 
 The tool uses private macOS IOKit functions. Compatibility with other models
 and macOS versions is unverified.
@@ -310,6 +357,7 @@ Contact the maintainer through [GitHub Issues][issues].
 [model]: https://iiyama.com/gl_en/products/prographic-hb2701uhsnp-b1/
 [tools]: https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/
 [m1ddc]: https://github.com/waydabber/m1ddc#installation
+[usb]: https://github.com/rndmgizmo/evnia-control/blob/8d389c32fd8fe15f2f7650807d9a5c7179ea2487/Sources/Monitor.swift#L47-L107
 [monitorcontrol]: https://github.com/MonitorControl/MonitorControl
 [issues]: https://github.com/lukdz/iiyama-monitor-controls/issues
 [pulls]: https://github.com/lukdz/iiyama-monitor-controls/pulls
